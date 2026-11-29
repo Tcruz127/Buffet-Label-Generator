@@ -9,6 +9,7 @@ import {
   sectionsForPackage,
   workspaceWhere,
 } from "@/lib/menus";
+import { hasSignage } from "@/lib/signs";
 import MenuBuilder from "./MenuBuilder";
 
 export default async function MenuBuilderPage({ params }: { params: Promise<{ id: string }> }) {
@@ -23,6 +24,8 @@ export default async function MenuBuilderPage({ params }: { params: Promise<{ id
   if (!menu) notFound();
 
   const library = await getLibrary(ws);
+  // Order sheets are switched on with the same per-client flag as signage (Crystal Springs).
+  const orderSheets = await hasSignage(ws.organizationId);
 
   return (
     <MenuBuilder
@@ -37,6 +40,7 @@ export default async function MenuBuilderPage({ params }: { params: Promise<{ id
       packageId={menu.packageId}
       packageName={library.packages.find((p) => p.id === menu.packageId)?.name ?? null}
       library={sectionsForPackage(library, menu.packageId)}
+      orderSheets={orderSheets}
     />
   );
 }

@@ -9,6 +9,8 @@ import MenuSheet, {
   MENU_FONT_CLASSES,
   type MenuSelection,
 } from "../MenuSheet";
+import OrderSheet from "../OrderSheet";
+import { mealCodeFor, mealCodesForMenu, isEntreeSection } from "@/lib/orderSheet";
 import { createDish, createSection, duplicateMenu, saveMenu, setMenuLogo } from "../actions";
 import { imageFileToPngDataUrl, logoFileError } from "@/lib/imageFile";
 import {
@@ -32,6 +34,8 @@ type MenuBuilderProps = {
   packageId: string | null;
   packageName: string | null;
   library: LibrarySection[];
+  /** Server order sheets are a client-specific add-on (same flag as signage). */
+  orderSheets?: boolean;
 };
 
 type SaveStatus = "saved" | "editing" | "saving" | "error";
@@ -41,7 +45,10 @@ export default function MenuBuilder({
   packageId,
   packageName,
   library: initialLibrary,
+  orderSheets = false,
 }: MenuBuilderProps) {
+  const [view, setView] = useState<"menu" | "orderSheet">("menu");
+  const showOrderSheet = orderSheets && view === "orderSheet";
   const [welcomeText, setWelcomeText] = useState(menu.welcomeText);
   const [hostName, setHostName] = useState(menu.hostName);
   const [eventDate, setEventDate] = useState(menu.eventDate ?? "");
@@ -113,7 +120,7 @@ export default function MenuBuilder({
     <main className="min-h-screen print:min-h-0 print:bg-none print:bg-white bg-[linear-gradient(to_bottom,#f8fbff_0%,#f6f8fc_45%,#ffffff_100%)] text-slate-900">
       <style>{`
         @media print {
-          @page { size: letter landscape; margin: 0; }
+          @page { size: letter ${showOrderSheet ? "portrait" : "landscape"}; margin: 0; }
           html, body { background: #fff !important; }
         }
       `}</style>
@@ -139,6 +146,24 @@ export default function MenuBuilder({
               )}
               <SaveBadge status={saveStatus} />
             </div>
+            {showOrderSheet ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setView("menu")}
+                className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                ← Back to Menu
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="rounded-full bg-gradient-to-r from-cyan-500 to-violet-500 px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 transition hover:scale-[1.01]"
+              >
+                Print Order Sheet
+              </button>
+            </div>
+            ) : (
             <div className="flex items-center gap-2">
               <Link
                 href="/app/menus/library"
@@ -172,11 +197,42 @@ export default function MenuBuilder({
               >
                 Print
               </button>
+              {orderSheets && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelection(null);
+                    setView("orderSheet");
+                  }}
+                  className="rounded-full border border-violet-200 bg-violet-50 px-4 py-2 text-sm font-semibold text-violet-700 transition hover:bg-violet-100"
+                >
+                  Generate Order Sheet
+                </button>
+              )}
             </div>
+            )}
           </div>
         </header>
 
-        <div className="mx-auto grid max-w-[1600px] gap-6 px-6 py-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+        {showOrderSheet && (
+          <div className="mx-auto grid max-w-[1600px] gap-6 px-6 py-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <section>
+              <p className="mb-3 text-sm text-slate-500">
+                Built from this menu. Two order sheets print on one portrait page, ready to cut in half.
+              </p>
+              <div className="mx-auto max-w-[820px]">
+                <ScaledSheet widthIn={8.5} heightIn={11}>
+                  <OrderSheet sections={sections} />
+                </ScaledSheet>
+              </div>
+            </section>
+            <aside className="lg:sticky lg:top-20 lg:self-start">
+              <MealCodePanel sections={sections} />
+            </aside>
+          </div>
+        )}
+
+        <div className={`mx-auto grid max-w-[1600px] gap-6 px-6 py-6 lg:grid-cols-[minmax(0,1fr)_380px] ${showOrderSheet ? "hidden" : ""}`}>
           <section>
             <p className="mb-3 text-sm text-slate-500">
               Click any part of the menu to edit it. Both copies print on one landscape page.
@@ -258,6 +314,11 @@ export default function MenuBuilder({
 
       {/* Print-only page */}
       {/* Slightly shorter than the page so rounding never spills onto a blank second page. */}
+      {showOrderSheet ? (
+        <div className="hidden print:block print:h-[10.95in] print:overflow-hidden">
+          <OrderSheet sections={sections} />
+        </div>
+      ) : (
       <div className="hidden print:block print:h-[8.45in] print:overflow-hidden">
         <MenuSheet
           welcomeText={welcomeText}
@@ -268,12 +329,46 @@ export default function MenuBuilder({
           logo={logo}
         />
       </div>
+      )}
     </main>
   );
 }
 
-/** Fits the 11in-wide sheet to the available width. */
-function ScaledSheet({ children }: { children: React.ReactNode }) {
+/** Explains which letter each entrée gets on the order sheet. */
+function MealCodePanel({ sections }: { sections: MenuSectionEntry[] }) {
+  const codes = mealCodesForMenu(sections);
+  const entrees = sections.filter(isEntreeSection).flatMap((s) => s.dishes);
+  return (
+    <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_20px_60px_rgba(15,23,42,0.08)]">
+      <h2 className="text-base font-bold text-slate-950">Meal letters</h2>
+      <p className="mt-1 text-sm text-slate-500">
+        Each entrée gets the letter for its main protein. VEG and KM are always on the sheet.
+      </p>
+      {entrees.length > 0 ? (
+        <ul className="mt-4 space-y-2">
+          {entrees.map((dish, i) => (
+            <li key={i} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+              <span className="min-w-0 truncate text-slate-700">{dish.name}</span>
+              <span className="shrink-0 rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-bold text-violet-700">
+                {mealCodeFor(dish)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Add dishes to an Entrée section and their letters will appear here.
+        </p>
+      )}
+      <p className="mt-4 text-xs font-semibold text-slate-500">
+        On the sheet: {codes.map((c) => `${c.code}=${c.label}`).join(", ")}
+      </p>
+    </div>
+  );
+}
+
+/** Fits a sheet of the given paper size to the available width. */
+function ScaledSheet({ children, widthIn = 11, heightIn = 8.5 }: { children: React.ReactNode; widthIn?: number; heightIn?: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.8);
 
@@ -281,19 +376,19 @@ function ScaledSheet({ children }: { children: React.ReactNode }) {
     const container = containerRef.current;
     if (!container) return;
     const observer = new ResizeObserver(([entry]) => {
-      setScale(entry.contentRect.width / (11 * 96));
+      setScale(entry.contentRect.width / (widthIn * 96));
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, []);
+  }, [widthIn]);
 
   return (
     <div
       ref={containerRef}
       className="overflow-hidden rounded-2xl border border-slate-200 shadow-[0_20px_60px_rgba(15,23,42,0.10)]"
-      style={{ height: `calc(8.5in * ${scale})` }}
+      style={{ height: `calc(${heightIn}in * ${scale})` }}
     >
-      <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: "11in" }}>
+      <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: `${widthIn}in` }}>
         {children}
       </div>
     </div>
