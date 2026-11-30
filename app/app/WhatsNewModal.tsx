@@ -82,6 +82,12 @@ export default function WhatsNewModal() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
+      // Brand-new accounts have nothing to compare against, so skip the
+      // release notes for them (they get the welcome banner instead).
+      if (new URLSearchParams(window.location.search).get("new_signup") === "1") {
+        localStorage.setItem(STORAGE_KEY, CURRENT_VERSION);
+        return;
+      }
       const seen = localStorage.getItem(STORAGE_KEY);
       if (seen !== CURRENT_VERSION) setVisible(true);
     }

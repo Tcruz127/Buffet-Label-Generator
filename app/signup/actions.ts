@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { headers } from "next/headers";
 import { track } from "@vercel/analytics/server";
 import { signIn } from "@/auth";
@@ -85,7 +85,10 @@ export async function signUpAction(formData: FormData) {
       password,
       redirectTo: conversionRedirectTo,
     });
-  } catch {
+  } catch (error) {
+    // A successful sign-in "throws" Next.js's redirect to the dashboard; let it
+    // through. Only a real sign-in failure falls back to the login page.
+    unstable_rethrow(error);
     redirect("/login?success=1");
   }
 }

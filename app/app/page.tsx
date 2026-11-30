@@ -15,6 +15,7 @@ import { resendVerificationEmail } from "./resendVerification";
 import OnboardingModal from "./OnboardingModal";
 import WhatsNewModal from "./WhatsNewModal";
 import SignupConversionTracker from "./SignupConversionTracker";
+import WelcomeBanner from "./WelcomeBanner";
 import QuickPrintButton from "./QuickPrintButton";
 import FeedbackButton from "./FeedbackButton";
 import SheetSearch from "./SheetSearch";
@@ -186,6 +187,7 @@ export default async function AppDashboardPage({
   return (
     <main className="min-h-screen bg-[linear-gradient(to_bottom,#f8fbff_0%,#f6f8fc_45%,#ffffff_100%)] text-slate-900">
       <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8">
+        <WelcomeBanner name={user.name?.trim().split(/\s+/)[0] ?? ""} />
         {!user.emailVerified && (
           <div className="mb-4 flex items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5">
             <div className="flex items-center gap-3">
