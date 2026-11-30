@@ -134,6 +134,9 @@ export default async function SignUpPage({
                   <button className="inline-flex w-full items-center justify-center rounded-full bg-gradient-to-r from-cyan-500 to-violet-500 px-4 py-3 text-sm font-semibold text-white shadow-xl shadow-cyan-500/25 transition hover:scale-[1.01]">
                     Create account
                   </button>
+                  <p className="-mt-2 text-center text-xs text-slate-500">
+                    We&apos;ll email you a link to verify your address.
+                  </p>
                 </form>
 
                 <p className="mt-6 text-center text-sm text-slate-600">

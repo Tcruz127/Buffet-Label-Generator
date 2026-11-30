@@ -13,21 +13,25 @@ export default async function VerifyEmailPage({
 
   const record = await db.emailVerifyToken.findUnique({
     where: { token },
-    select: { userId: true, expiresAt: true },
+    select: { userId: true, expiresAt: true, user: { select: { emailVerified: true } } },
   });
 
   let success = false;
 
-  if (record && new Date(record.expiresAt) >= new Date()) {
+  if (record?.user.emailVerified) {
+    // Already verified, e.g. the link was opened twice or by an email scanner.
+    success = true;
+  } else if (record && new Date(record.expiresAt) >= new Date()) {
     await prisma.user.update({
       where: { id: record.userId },
       data: { emailVerified: true },
     });
-
-    await db.emailVerifyToken.delete({ where: { token } });
-
     success = true;
   }
+
+  // Links are kept until they expire, so a second click (or an older email
+  // after a resend) still lands on the success page. Tidy up expired ones.
+  await db.emailVerifyToken.deleteMany({ where: { expiresAt: { lt: new Date() } } });
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-slate-950 text-white">

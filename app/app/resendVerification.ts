@@ -3,23 +3,26 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { sendVerificationEmail } from "@/lib/email";
-import { revalidatePath } from "next/cache";
 
 const db = prisma as any;
 
-export async function resendVerificationEmail() {
+export type ResendResult = { ok: true } | { ok: false; error: string };
+
+export async function resendVerificationEmail(): Promise<ResendResult> {
   const session = await auth();
-  if (!session?.user?.email) return;
+  if (!session?.user?.email) return { ok: false, error: "Please sign in again." };
 
   const user = await prisma.user.findUnique({
     where: { email: session.user.email },
     select: { id: true, email: true, emailVerified: true },
   });
 
-  if (!user || user.emailVerified) return;
+  if (!user) return { ok: false, error: "Please sign in again." };
+  if (user.emailVerified) return { ok: true };
 
-  // Delete any existing tokens
-  await db.emailVerifyToken.deleteMany({ where: { userId: user.id } });
+  // Only clear out links that have already expired. Earlier links stay valid
+  // until they expire, so whichever email the user clicks still works.
+  await db.emailVerifyToken.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } });
 
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const record = await db.emailVerifyToken.create({
@@ -27,6 +30,11 @@ export async function resendVerificationEmail() {
     select: { token: true },
   });
 
-  await sendVerificationEmail(user.email, record.token);
-  revalidatePath("/app");
+  try {
+    await sendVerificationEmail(user.email, record.token);
+  } catch (error) {
+    console.error("Verification email failed:", error);
+    return { ok: false, error: "We couldn't send the email. Please try again in a minute." };
+  }
+  return { ok: true };
 }
