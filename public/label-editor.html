@@ -4,6 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Buffet Label Generator Pro v15</title>
+<!-- Design template fonts; keep in sync with TEMPLATE_FONTS_URL in lib/templates.ts -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,400;0,700;1,400&family=Caveat:wght@500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=DM+Serif+Display:ital@0;1&family=Josefin+Sans:wght@400;600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap" />
 <style>
 *{box-sizing:border-box}
 :root{
@@ -1178,6 +1182,14 @@ button.active{
         <option>Helvetica</option>
         <option>Georgia</option>
         <option>Verdana</option>
+        <option>Lora</option>
+        <option>Playfair Display</option>
+        <option>Cormorant Garamond</option>
+        <option>DM Serif Display</option>
+        <option>Bitter</option>
+        <option>Montserrat</option>
+        <option>Josefin Sans</option>
+        <option>Caveat</option>
       </select>
       <input id="fontSize" type="number" value="20" min="8" max="48" />
       <input id="textColor" type="color" value="#000000" />
@@ -1195,6 +1207,14 @@ button.active{
         <option>Helvetica</option>
         <option>Georgia</option>
         <option>Verdana</option>
+        <option>Lora</option>
+        <option>Playfair Display</option>
+        <option>Cormorant Garamond</option>
+        <option>DM Serif Display</option>
+        <option>Bitter</option>
+        <option>Montserrat</option>
+        <option>Josefin Sans</option>
+        <option>Caveat</option>
       </select>
       <input id="descSize" type="number" value="12" min="8" max="30" />
       <input id="descColor" type="color" value="#555555" />
@@ -1213,6 +1233,14 @@ button.active{
         <option>Helvetica</option>
         <option>Georgia</option>
         <option>Verdana</option>
+        <option>Lora</option>
+        <option>Playfair Display</option>
+        <option>Cormorant Garamond</option>
+        <option>DM Serif Display</option>
+        <option>Bitter</option>
+        <option>Montserrat</option>
+        <option>Josefin Sans</option>
+        <option>Caveat</option>
       </select>
       <input id="allergenSize" type="number" value="12" min="8" max="30" />
       <input id="allergenColor" type="color" value="#000000" />
@@ -1353,6 +1381,11 @@ function getDefaultTemplateSettings() {
     borderRadius: 12,
     borderStyle: "classic",
     divider: "none",
+    frame: "none",
+    frameColor: "",
+    ornament: "none",
+    titleCase: "none",
+    titleTracking: 0,
     showLogo: true,
     logoPosition: "top",
     logoSettings: { x: 8, y: 8, size: 55, opacity: 100, layer: "front" },
@@ -1469,6 +1502,63 @@ function getBorderCss(settings) {
   }
 
   return `${width}px solid ${color}`;
+}
+
+// Printed decorations from design templates. They sit inside .label-content
+// (not on the card's own border, which printing removes) so they print on
+// every label format, including both faces of tent cards.
+function addLabelFrame(content, settings) {
+  const frame = settings.frame || "none";
+  if (frame === "none") return;
+
+  const color = settings.frameColor || settings.accentColor || settings.textColor || "#444444";
+  const deco = (css) => {
+    const el = document.createElement("div");
+    el.className = "label-deco";
+    el.setAttribute("aria-hidden", "true");
+    el.style.cssText = "position:absolute;pointer-events:none;box-sizing:border-box;z-index:0;" + css;
+    content.appendChild(el);
+  };
+
+  if (frame === "line") {
+    deco(`inset:5px;border:1px solid ${color};`);
+  } else if (frame === "double") {
+    deco(`inset:4px;border:4px double ${color};`);
+  } else if (frame === "deco") {
+    deco(`inset:3px;border:1.5px solid ${color};`);
+    deco(`inset:8px;border:0.75px solid ${color};`);
+    [["top", "left"], ["top", "right"], ["bottom", "left"], ["bottom", "right"]].forEach(([v, h]) => {
+      deco(`${v}:5px;${h}:5px;width:6px;height:6px;background:${color};transform:rotate(45deg);`);
+    });
+  } else if (frame === "corners") {
+    [["top", "left"], ["top", "right"], ["bottom", "left"], ["bottom", "right"]].forEach(([v, h]) => {
+      deco(`${v}:5px;${h}:5px;width:20px;height:20px;border-${v}:1.5px solid ${color};border-${h}:1.5px solid ${color};`);
+      deco(`${v}:10px;${h}:10px;width:3px;height:3px;border-radius:50%;background:${color};`);
+    });
+  } else if (frame === "stitched") {
+    deco(`inset:5px;border:1.5px dashed ${color};border-radius:6px;`);
+  } else if (frame === "bar") {
+    deco(`left:2px;top:16%;bottom:16%;width:4px;border-radius:2px;background:${color};`);
+  }
+
+  // Keep text clear of the frame on screen (printing sets its own padding).
+  content.style.padding = frame === "bar" ? "8px 12px 8px 16px" : "12px 16px";
+}
+
+const LABEL_ORNAMENTS = { fleuron: "\u2766", star: "\u2726", diamond: "\u25C6", sprig: "\u2767" };
+
+function addLabelOrnament(content, settings) {
+  const glyph = LABEL_ORNAMENTS[settings.ornament];
+  if (!glyph) return;
+  const el = document.createElement("div");
+  el.className = "label-ornament";
+  el.setAttribute("aria-hidden", "true");
+  el.textContent = glyph;
+  el.style.cssText = "position:relative;z-index:1;line-height:1;margin-bottom:4px;font-family:'Segoe UI Symbol','Apple Symbols','DejaVu Sans',serif;";
+  el.style.color = settings.accentColor || settings.textColor || "#444444";
+  const scale = settings.ornament === "diamond" ? 0.32 : settings.ornament === "star" ? 0.5 : 0.75;
+  el.style.fontSize = Math.max(8, Math.round((settings.foodNameSize || 20) * scale)) + "px";
+  content.appendChild(el);
 }
 
 function addDividerToContent(content, settings) {
@@ -2281,6 +2371,9 @@ function openPrintWindow() {
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Print Buffet Labels</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,400;0,700;1,400&family=Caveat:wght@500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=DM+Serif+Display:ital@0;1&family=Josefin+Sans:wght@400;600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap" />
 <style>
   @page {
     size: ${_pt.pageWidth || "8.5in"} ${_pt.pageHeight || "11in"};
@@ -2481,10 +2574,15 @@ function openPrintWindow() {
       }
     });
 
-    setTimeout(function () {
-      window.focus();
-      window.print();
-    }, 250);
+    // Wait for the template fonts so labels never print in a fallback font.
+    document.body.offsetHeight;
+    var fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    fontsReady.then(function () {
+      setTimeout(function () {
+        window.focus();
+        window.print();
+      }, 250);
+    });
   };
 <\/script>
 </body>
@@ -2949,6 +3047,9 @@ function generateLabels(){
         makeLogoDraggable(img, div);
       }
 
+      addLabelFrame(content, settings);
+      addLabelOrnament(content, settings);
+
       const title = document.createElement("div");
       title.className = "dish-name";
       title.textContent = food || "";
@@ -2959,6 +3060,8 @@ function generateLabels(){
       title.style.fontWeight = settings.foodBold ? "700" : "400";
       title.style.fontStyle = settings.foodItalic ? "italic" : "normal";
       title.style.textDecoration = settings.foodUnderline ? "underline" : "none";
+      title.style.textTransform = settings.titleCase === "upper" ? "uppercase" : "none";
+      title.style.letterSpacing = Number(settings.titleTracking) ? Number(settings.titleTracking) + "em" : "normal";
       title.style.width = "100%";
       title.style.cursor = "text";
 
@@ -3139,10 +3242,41 @@ function triggerAutosave() {
   }, 1500);
 }
 
+// Settings a design template controls. Switching designs replaces these and
+// keeps everything else: dishes, allergens, logo, print format, text sizes,
+// underline choices and icon toggles.
+const DESIGN_KEYS = [
+  "themeName", "backgroundColor", "backgroundTexture", "backgroundImage",
+  "textColor", "accentColor", "fontFamily", "allergenFont", "descFont", "descColor",
+  "align", "showBorder", "borderColor", "borderWidth", "borderRadius", "borderStyle", "divider",
+  "frame", "frameColor", "ornament", "titleCase", "titleTracking", "foodBold", "foodItalic", "descItalic"
+];
+
+function applyDesign(designSettings) {
+  if (!designSettings || typeof designSettings !== "object") return;
+
+  const defaults = getDefaultTemplateSettings();
+  const nextSettings = { ...getMergedRenderSettings() };
+
+  DESIGN_KEYS.forEach((key) => {
+    nextSettings[key] = key in designSettings ? designSettings[key] : defaults[key];
+  });
+
+  // Same undo convention as the editor's other actions: record, then change.
+  pushHistory();
+  applyHistorySnapshot({ ...snapshotState(), settings: nextSettings });
+}
+
 window.addEventListener("message", (event) => {
   if (!event.data) return;
+  if (event.origin !== window.location.origin) return;
 
   const message = event.data;
+
+  if (message.type === "APPLY_DESIGN") {
+    applyDesign(message.payload);
+    return;
+  }
 
   if (message.type !== "LOAD_SHEET") return;
 

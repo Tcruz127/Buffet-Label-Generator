@@ -4,6 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import UpgradeModal from "@/app/app/UpgradeModal";
+import TemplatePreview from "@/app/app/TemplatePreview";
+import { LABEL_TEMPLATES, type LabelTemplate } from "@/lib/templates";
 
 type LabelData = {
   id?: string;
@@ -184,6 +186,8 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
   const [importMode, setImportMode] = useState<"replace" | "merge">("replace");
 
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
+  const [isDesignModalOpen, setIsDesignModalOpen] = useState(false);
+  const [currentThemeName, setCurrentThemeName] = useState("");
 
   const [isChefBotModalOpen, setIsChefBotModalOpen] = useState(false);
   const [isChefBotAnalyzing, setIsChefBotAnalyzing] = useState(false);
@@ -490,6 +494,27 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
     // saveToDatabase only reads sheet.id, refs and state setters, so the captured copy never goes stale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheet.id]);
+
+  const openDesignPicker = () => {
+    const settings = latestEditorPayloadRef.current.settings as { themeName?: unknown } | null | undefined;
+    setCurrentThemeName(typeof settings?.themeName === "string" ? settings.themeName : "");
+    setIsDesignModalOpen(true);
+  };
+
+  /** Restyles every label with a design template. The editor keeps the dishes,
+   * logo and print format, records an undo step and autosaves. */
+  const applyDesign = (template: LabelTemplate) => {
+    if (template.proOnly && !isPro) {
+      setIsDesignModalOpen(false);
+      setIsUpgradeModalOpen(true);
+      return;
+    }
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "APPLY_DESIGN", payload: template.settings },
+      window.location.origin
+    );
+    setIsDesignModalOpen(false);
+  };
 
   const triggerTitleAutosave = (nextTitle: string) => {
     setSaveStatus("Editing...");
@@ -1033,6 +1058,14 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
+                  onClick={openDesignPicker}
+                  className="inline-flex items-center justify-center rounded-full border border-cyan-300 bg-cyan-50 px-4 py-2.5 text-sm font-semibold text-cyan-800 shadow-sm transition hover:bg-cyan-100"
+                >
+                  Change Design
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     if (!isPro) { setIsUpgradeModalOpen(true); return; }
                     openMenuUpload();
@@ -1437,6 +1470,74 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
         isOpen={isUpgradeModalOpen}
         onClose={() => setIsUpgradeModalOpen(false)}
       />
+
+      {isDesignModalOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+          onClick={() => setIsDesignModalOpen(false)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-[0_30px_80px_rgba(15,23,42,0.18)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-col gap-4 border-b border-slate-200 px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="text-2xl font-black tracking-tight text-slate-950">Change design</h2>
+                <p className="mt-2 text-sm text-slate-600">
+                  Pick a new look for every label on this sheet. Your dishes, allergens, logo, text sizes and print format
+                  stay the same. Changed your mind? Use Undo in the editor.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDesignModalOpen(false)}
+                className="inline-flex shrink-0 items-center justify-center self-start rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid gap-4 overflow-y-auto p-6 sm:grid-cols-2 lg:grid-cols-3">
+              {LABEL_TEMPLATES.map((template) => {
+                const locked = template.proOnly && !isPro;
+                const isCurrent = template.settings.themeName === currentThemeName;
+                return (
+                  <button
+                    key={template.id}
+                    type="button"
+                    onClick={() => applyDesign(template)}
+                    className={`group overflow-hidden rounded-3xl border bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+                      isCurrent ? "border-cyan-400 ring-4 ring-cyan-500/15" : "border-slate-200 hover:border-cyan-300"
+                    }`}
+                  >
+                    <div className="relative aspect-[4/3] bg-[linear-gradient(180deg,#f8fafc_0%,#eef2f7_100%)]">
+                      <TemplatePreview template={template} />
+                      {locked && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-white/60 backdrop-blur-[1px]">
+                          <span className="rounded-full bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white">
+                            🔒 Pro
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-start justify-between gap-3 border-t border-slate-100 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-950">{template.name}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">{template.description}</p>
+                      </div>
+                      {isCurrent && (
+                        <span className="shrink-0 rounded-full bg-cyan-50 px-2.5 py-1 text-[11px] font-semibold text-cyan-700">
+                          Current
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {isChefBotModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
