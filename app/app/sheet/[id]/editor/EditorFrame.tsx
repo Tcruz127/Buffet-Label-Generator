@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import UpgradeModal from "@/app/app/UpgradeModal";
 import TemplatePreview from "@/app/app/TemplatePreview";
 import { LABEL_TEMPLATES, type LabelTemplate } from "@/lib/templates";
+import { isCrystalSpringsBeo } from "@/lib/menuFormats/crystalSpringsBeo";
 
 type LabelData = {
   id?: string;
@@ -50,7 +51,56 @@ type ParsedMenuItem = {
   description: string;
   raw: string;
   section?: string;
+  /** BEO meal, e.g. "High Point BBQ Dinner · 6:00 PM". */
+  meal?: string;
+  /** Whether the item starts ticked (beverages and grab-and-go start unticked). */
+  selected?: boolean;
 };
+
+type PdfTextItem = { str: string; x: number; y: number; width: number };
+
+/**
+ * Joins PDF text pieces into lines, top to bottom, left to right. Pieces that
+ * touch are joined without a space, since PDFs often split one word
+ * ("cr" + "è" + "me") into several pieces.
+ */
+function pdfItemsToLines(items: PdfTextItem[]): string[] {
+  const rows: Array<{ y: number; items: PdfTextItem[] }> = [];
+  for (const item of items) {
+    const row = rows.find((r) => Math.abs(r.y - item.y) <= 2);
+    if (row) row.items.push(item);
+    else rows.push({ y: item.y, items: [item] });
+  }
+  return rows
+    .sort((a, b) => b.y - a.y)
+    .map((row) => {
+      let line = "";
+      let lastEnd: number | null = null;
+      for (const item of row.items.sort((a, b) => a.x - b.x)) {
+        if (lastEnd !== null && item.x - lastEnd > 1) line += " ";
+        line += item.str;
+        lastEnd = item.x + item.width;
+      }
+      return line.replace(/\s+/g, " ").trim();
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Crystal Springs BEOs print FOOD MENU and AUDIO VISUAL side by side. Reading
+ * them line by line would mix the two, so each page's left and right halves
+ * are read separately, with markers the menu parser understands.
+ */
+function pdfPagesToBeoText(pages: Array<{ width: number; items: PdfTextItem[] }>): string {
+  return pages
+    .map(({ width, items }) => {
+      const middle = width / 2;
+      const left = pdfItemsToLines(items.filter((i) => i.x < middle));
+      const right = pdfItemsToLines(items.filter((i) => i.x >= middle));
+      return ["[[page]]", ...left, "[[column]]", ...right].join("\n");
+    })
+    .join("\n");
+}
 
 type ParsedMenuResponse = {
   success: boolean;
@@ -136,7 +186,7 @@ function normalizeSheetPayload(sheet: SheetData): NormalizedSheetPayload {
 }
 
 function getParsedMenuItemKey(item: ParsedMenuItem): string {
-  return `${item.title}||${item.description}||${item.raw}`;
+  return `${item.meal ?? ""}||${item.title}||${item.description}||${item.raw}`;
 }
 
 function getConfidenceTone(confidence: "low" | "medium" | "high") {
@@ -211,14 +261,15 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
   );
 
   const groupedMenuItems = useMemo(() => {
-    const groups: Array<{ section: string; items: ParsedMenuItem[] }> = [];
+    const groups: Array<{ meal: string; section: string; items: ParsedMenuItem[] }> = [];
     for (const item of parsedMenuItems) {
+      const mealName = item.meal ?? "";
       const sectionName = item.section ?? "";
       const lastGroup = groups[groups.length - 1];
-      if (lastGroup && lastGroup.section === sectionName) {
+      if (lastGroup && lastGroup.meal === mealName && lastGroup.section === sectionName) {
         lastGroup.items.push(item);
       } else {
-        groups.push({ section: sectionName, items: [item] });
+        groups.push({ meal: mealName, section: sectionName, items: [item] });
       }
     }
     return groups;
@@ -553,6 +604,17 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
     });
   };
 
+  /** Ticks every item in a BEO meal, or unticks them all if they already are. */
+  const toggleMealSelection = (meal: string) => {
+    const mealKeys = parsedMenuItems.filter((item) => (item.meal ?? "") === meal).map(getParsedMenuItemKey);
+    setSelectedMenuItemKeys((prev) => {
+      const allSelected = mealKeys.every((key) => prev.includes(key));
+      return allSelected
+        ? prev.filter((key) => !mealKeys.includes(key))
+        : [...prev, ...mealKeys.filter((key) => !prev.includes(key))];
+    });
+  };
+
   const selectAllMenuItems = () => {
     setSelectedMenuItemKeys(parsedMenuItems.map(getParsedMenuItemKey));
   };
@@ -597,9 +659,19 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
 
         const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
         const pageTexts: string[] = [];
+        const positionedPages: Array<{ width: number; items: PdfTextItem[] }> = [];
         for (let p = 1; p <= pdf.numPages; p++) {
           const page = await pdf.getPage(p);
           const content = await page.getTextContent();
+
+          positionedPages.push({
+            width: page.getViewport({ scale: 1 }).width,
+            items: content.items.flatMap((item) =>
+              "str" in item && item.str
+                ? [{ str: item.str, x: item.transform[4] as number, y: item.transform[5] as number, width: item.width }]
+                : []
+            ),
+          });
 
           // Use y-coordinate changes to reconstruct line breaks
           let lastY: number | null = null;
@@ -621,7 +693,9 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
           if (currentLine.trim()) lines.push(currentLine.trim());
           pageTexts.push(lines.join("\n"));
         }
-        const extractedText = pageTexts.join("\n");
+        const plainText = pageTexts.join("\n");
+        // Only the Crystal Springs BEO format prints two columns side by side.
+        const extractedText = isCrystalSpringsBeo(plainText) ? pdfPagesToBeoText(positionedPages) : plainText;
 
         response = await fetch("/api/menu/parse", {
           method: "POST",
@@ -652,7 +726,7 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
       }
 
       const items = Array.isArray(result.items) ? result.items : [];
-      const itemKeys = items.map(getParsedMenuItemKey);
+      const itemKeys = items.filter((item) => item.selected !== false).map(getParsedMenuItemKey);
 
       setParsedMenuFileName(result.fileName ?? file.name);
       setParsedMenuItems(items);
@@ -1263,7 +1337,30 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
                       ) : (
                         <div className="grid grid-cols-1 gap-2">
                           {groupedMenuItems.map((group, groupIndex) => (
-                            <div key={`${group.section || "__unsectioned__"}-${groupIndex}`}>
+                            <div key={`${group.meal}-${group.section || "__unsectioned__"}-${groupIndex}`}>
+                              {group.meal && group.meal !== groupedMenuItems[groupIndex - 1]?.meal ? (() => {
+                                const mealKeys = parsedMenuItems
+                                  .filter((item) => (item.meal ?? "") === group.meal)
+                                  .map(getParsedMenuItemKey);
+                                const selectedCount = mealKeys.filter((key) => selectedMenuItemKeys.includes(key)).length;
+                                return (
+                                  <label className="mb-2 mt-4 flex cursor-pointer items-center gap-3 rounded-2xl bg-slate-900 px-4 py-2.5 text-white first:mt-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedCount === mealKeys.length}
+                                      ref={(el) => {
+                                        if (el) el.indeterminate = selectedCount > 0 && selectedCount < mealKeys.length;
+                                      }}
+                                      onChange={() => toggleMealSelection(group.meal)}
+                                      className="h-4 w-4 shrink-0 rounded border-slate-500 text-violet-500 focus:ring-violet-400"
+                                    />
+                                    <span className="min-w-0 flex-1 text-sm font-bold">{group.meal}</span>
+                                    <span className="shrink-0 text-xs text-slate-300">
+                                      {selectedCount} of {mealKeys.length} selected
+                                    </span>
+                                  </label>
+                                );
+                              })() : null}
                               {group.section ? (
                                 <div className="mb-1 mt-3 px-1 text-xs font-bold uppercase tracking-widest text-slate-400 first:mt-0">
                                   {group.section}

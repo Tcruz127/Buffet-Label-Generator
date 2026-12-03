@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import mammoth from "mammoth";
+import { COLUMN_MARKER, PAGE_MARKER, parseWithFormatProfile } from "@/lib/menuFormats";
+import { fixMojibake, formatMenuText, isBeverageItem, isUntickedByDefault, toTitleCase } from "@/lib/menuText";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +12,10 @@ type ParsedMenuItem = {
   description: string;
   raw: string;
   section?: string;
+  /** BEO meal the dish belongs to, e.g. "High Point BBQ Dinner · 6:00 PM". */
+  meal?: string;
+  /** Whether the dish starts ticked in the import list. */
+  selected?: boolean;
 };
 
 type ParsedMenuResponse = {
@@ -307,20 +313,11 @@ function looksLikeDescription(line: string): boolean {
   return false;
 }
 
-function toTitleCase(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
 function cleanTextLine(line: string): string {
   return line
     .replace(/\s*\uFFFD\s*/g, "\n")
     .replace(/\s*[•·]\s*/g, "\n")
     .replace(/\s*\|\s*/g, " | ")
-    .replace(/â€“/g, "-")
-    .replace(/Ã©/g, "é")
-    .replace(/Ã/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
@@ -517,7 +514,51 @@ function extractBeoFoodMenuText(rawText: string): string {
   return collectedBlocks.join("\n\n").trim();
 }
 
-function extractMenuItemsFromText(rawText: string): ParsedMenuItem[] {
+/** Removes the editor's PDF page/column markers. */
+function stripLayoutMarkers(text: string): string {
+  return text.split(PAGE_MARKER).join("").split(COLUMN_MARKER).join("").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * Final pass for every upload: repaired characters, "+" as "&", Title Case
+ * (descriptions included), beverage and grab-and-go groups unticked, and
+ * duplicates removed.
+ */
+function finalizeItems(items: ParsedMenuItem[]): ParsedMenuItem[] {
+  const formatted = items.map((item) => {
+    const section = item.section ? formatMenuText(item.section) : undefined;
+    const meal = item.meal ? formatMenuText(item.meal) : undefined;
+    return {
+      ...item,
+      title: formatMenuText(item.title),
+      description: formatMenuText(item.description),
+      section,
+      meal,
+      selected: !isUntickedByDefault(meal, section) && !isBeverageItem(item.title),
+    };
+  });
+
+  const seen = new Set<string>();
+  return formatted
+    .filter((item) => {
+      if (!item.title) return false;
+      const key = `${item.meal ?? ""}|${item.title.toLowerCase()}|${item.description.toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 1000);
+}
+
+function extractMenuItemsFromText(rawTextWithMarkers: string): ParsedMenuItem[] {
+  const repaired = fixMojibake(rawTextWithMarkers);
+
+  // Known formats (one property's BEO program each) use their own rules.
+  const known = parseWithFormatProfile(repaired);
+  if (known) return finalizeItems(known.items);
+
+  // Everything else: the general menu parser below.
+  const rawText = stripLayoutMarkers(repaired);
   const menuSource = looksLikeBeoDocument(rawText)
     ? extractBeoFoodMenuText(rawText) || rawText
     : rawText;
@@ -536,14 +577,32 @@ function extractMenuItemsFromText(rawText: string): ParsedMenuItem[] {
   const linesWithSections: Array<{ line: string; section: string }> = [];
   let currentSection = "";
 
+  // A short line in capitals is only guessed to be a heading. If no dishes
+  // follow it before the next heading (or the end), it was a dish in capitals
+  // like "CHOCOLATE MOUSSE", so it is kept as one.
+  let guessedHeading: { line: string; section: string } | null = null;
+  const keepGuessedHeadingAsDish = () => {
+    if (guessedHeading) {
+      linesWithSections.push(guessedHeading);
+      currentSection = guessedHeading.section;
+    }
+    guessedHeading = null;
+  };
+
   for (const line of lines) {
     if (looksLikePriceOrJunk(line)) continue;
     if (isSectionHeader(line)) {
-      currentSection = toTitleCase(line.replace(/[:•·-]+$/g, "").trim());
+      keepGuessedHeadingAsDish();
+      const name = line.replace(/[:•·-]+$/g, "").trim();
+      const isKnownHeading = SECTION_HEADER_PATTERNS.some((pattern) => pattern.test(name));
+      if (!isKnownHeading) guessedHeading = { line, section: currentSection };
+      currentSection = toTitleCase(name);
       continue;
     }
+    guessedHeading = null;
     linesWithSections.push({ line, section: currentSection });
   }
+  keepGuessedHeadingAsDish();
 
   function isContinuationLine(line: string): boolean {
     if (!line) return false;
@@ -588,7 +647,7 @@ function extractMenuItemsFromText(rawText: string): ParsedMenuItem[] {
     });
   }
 
-  return dedupePreserveOrder(items).slice(0, 500);
+  return finalizeItems(dedupePreserveOrder(items));
 }
 
 async function extractTextFromTxt(fileBuffer: Buffer): Promise<string> {
@@ -662,7 +721,7 @@ async function extractTextFromCsv(fileBuffer: Buffer): Promise<ParsedMenuItem[]>
     });
   }
 
-  return dedupePreserveOrder(items).slice(0, 500);
+  return finalizeItems(dedupePreserveOrder(items));
 }
 
 async function extractTextFromPdf(fileBuffer: Buffer): Promise<string> {
@@ -687,9 +746,15 @@ export async function POST(request: Request) {
       const rawText: string = typeof body.text === "string" ? body.text : "";
       const fileName: string = typeof body.fileName === "string" ? body.fileName : "menu";
 
+      // PDFs are read in the browser; no text means the PDF only has pictures
+      // of letters (a scan, or "Microsoft Print to PDF", which draws text as shapes).
       if (!rawText.trim()) {
         return NextResponse.json<ParsedMenuResponse>(
-          { success: false, error: "No readable text was found in that file." },
+          {
+            success: false,
+            error:
+              "This PDF has no selectable text, so the menu can't be read. This happens with scans and with PDFs made using \"Print to PDF\". Export the BEO or menu as a PDF directly from your catering or word processing software, then upload that file.",
+          },
           { status: 400 }
         );
       }
@@ -700,7 +765,7 @@ export async function POST(request: Request) {
       return NextResponse.json<ParsedMenuResponse>({
         success: true,
         fileName,
-        rawText: normalizedRawText,
+        rawText: stripLayoutMarkers(normalizedRawText),
         items,
       });
     }
