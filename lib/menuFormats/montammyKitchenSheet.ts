@@ -35,6 +35,7 @@ const GROUP = /^(food|beverages?)$/i;
 /** Quantity lines that are charges or staff, not dishes. */
 const ADMIN_LINE = /\b(minimum|attendants?|bartenders?|servers?|fees?|charges?|service|labor|rental|captains?)\b/i;
 const NOISE = [
+  /^\[\[(page|left|right|column)\]\]$/i, // layout markers from the editor's PDF reader
   /^qty$/i,
   /^\d+\s+of\s+\d+\b/i, // "1 of 2 Lieberman Bris"
   /^[^\p{L}\d]+$/u,

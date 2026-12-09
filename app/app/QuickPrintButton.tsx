@@ -411,6 +411,7 @@ const DIET_OPTIONS: { group: string; value: string; icon: string }[] = [
   { group: "Dietary Notes", value: "Soy Free", icon: "🫘" },
   { group: "Dietary Notes", value: "Nut Free", icon: "🥜" },
   { group: "Dietary Notes", value: "Shellfish Free", icon: "🦐" },
+  { group: "Dietary Notes", value: "Fish Free", icon: "🐟" },
   { group: "Dietary Notes", value: "Sesame Free", icon: "🫓" },
   { group: "Dietary Notes", value: "Vegan", icon: "🌱" },
   { group: "Dietary Notes", value: "Vegetarian", icon: "🥬" },
@@ -420,6 +421,7 @@ const DIET_OPTIONS: { group: string; value: string; icon: string }[] = [
   { group: "Contains", value: "Contains Soy", icon: "🫘" },
   { group: "Contains", value: "Contains Nuts", icon: "🥜" },
   { group: "Contains", value: "Contains Shellfish", icon: "🦐" },
+  { group: "Contains", value: "Contains Fish", icon: "🐟" },
   { group: "Contains", value: "Contains Sesame", icon: "🫓" },
 ];
 

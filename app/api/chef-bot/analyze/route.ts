@@ -282,6 +282,99 @@ const DIRECT_TAG_RULES: Array<{
   },
 ];
 
+/**
+ * Common banquet dish names and ingredient words the ingredient database
+ * doesn't cover. `contains` is certain from the word itself (cavatelli is
+ * pasta; hummus is made with tahini) and is suggested like a database match.
+ * `possible` depends on the kitchen's recipe (meatballs, Caesar, Szechuan),
+ * so it's shown for staff to confirm and never applied automatically.
+ * `unless` skips a term in a phrase that changes it ("crab cake", "lettuce wrap").
+ */
+const DISH_KNOWLEDGE: Array<{
+  terms: string[];
+  contains?: string[];
+  possible?: string[];
+  unless?: string[];
+  note: string;
+}> = [
+  // Pasta and noodles: wheat.
+  {
+    terms: ["cavatelli", "tortellini", "tortelloni", "campanelle", "bucatini", "fusilli", "gemelli", "cavatappi", "macaroni", "pipe rigate", "mezze rigatoni", "manicotti", "cannelloni", "stuffed shells", "lo mein", "chow mein", "pad see ew"],
+    contains: ["Contains Gluten"],
+    note: "Pasta and wheat noodles contain gluten.",
+  },
+  { terms: ["mac and cheese", "macaroni and cheese"], contains: ["Contains Gluten", "Contains Dairy"], note: "Mac and cheese: pasta and cheese." },
+  // Breads and doughs: wheat.
+  {
+    terms: ["roll", "dinner roll", "biscuit", "breadstick", "crostini", "flatbread", "baguette", "sourdough", "ciabatta", "bun", "slider", "panini", "sandwich", "sub", "hoagie", "wrap", "empanada", "pretzel bun", "croissant", "english muffin", "bao"],
+    contains: ["Contains Gluten"],
+    unless: ["lettuce wrap", "sushi roll", "california roll", "lettuce cup"],
+    note: "Breads, buns, rolls and wraps contain wheat gluten.",
+  },
+  { terms: ["egg roll"], contains: ["Contains Gluten", "Contains Eggs", "Contains Soy"], note: "Egg rolls: wheat wrapper, egg, and usually soy sauce." },
+  { terms: ["fried rice"], contains: ["Contains Soy", "Contains Eggs"], possible: ["Contains Gluten"], note: "Fried rice is made with soy sauce and egg; soy sauce usually contains wheat." },
+  // Baked desserts.
+  {
+    terms: ["cake", "cupcake", "pound cake", "layer cake", "coffee cake", "churro", "tres leches", "chiffon", "petit four", "petit fours", "madeleine", "cobbler", "crumble", "scone", "doughnut", "donut", "beignet", "cinnamon roll"],
+    contains: ["Contains Gluten", "Contains Dairy", "Contains Eggs"],
+    unless: ["crab cake", "fish cake", "salmon cake", "potato cake", "rice cake", "corn cake", "flourless", "pancake"],
+    note: "Cakes and baked desserts are made with flour, butter or milk, and eggs.",
+  },
+  { terms: ["flourless chocolate cake", "flourless cake"], contains: ["Contains Dairy", "Contains Eggs"], note: "Flourless chocolate cake: eggs, butter and chocolate." },
+  { terms: ["pie", "tartlet", "galette", "fruit tart", "lemon tart", "apple tart", "pear tart", "chocolate tart", "custard tart", "mini tarts"], contains: ["Contains Gluten", "Contains Dairy"], unless: ["shepherd s pie", "cottage pie"], note: "Pie and tart crusts are made with flour and butter." },
+  { terms: ["shepherd s pie", "cottage pie"], contains: ["Contains Dairy"], possible: ["Contains Gluten"], note: "Shepherd's pie: buttery mashed potato topping; the gravy is often thickened with flour." },
+  { terms: ["biscotti"], contains: ["Contains Gluten", "Contains Eggs"], possible: ["Contains Nuts"], note: "Biscotti: flour and egg, often almonds." },
+  { terms: ["baklava"], contains: ["Contains Gluten", "Contains Nuts", "Contains Dairy"], note: "Baklava: phyllo, nuts and butter." },
+  { terms: ["macaron", "macarons"], contains: ["Contains Nuts", "Contains Eggs"], note: "Macarons: almond flour and egg whites." },
+  { terms: ["mousse", "pudding", "parfait", "chantilly", "whipped topping"], contains: ["Contains Dairy"], note: "Mousse, pudding, parfait and Chantilly cream are dairy-based." },
+  // Fish.
+  {
+    terms: ["fish", "catch of the day", "arctic char", "grouper", "pollock", "fish tacos", "fish and chips", "lox", "whitefish", "bronzino", "mahi", "barramundi", "hake"],
+    contains: ["Contains Fish"],
+    unless: ["fish free", "swordfish", "monkfish", "fish sauce"],
+    note: "Contains fish.",
+  },
+  // Sesame and Mediterranean dips.
+  { terms: ["hummus", "baba ghanoush", "baba ganoush", "sesame"], contains: ["Contains Sesame"], unless: ["sesame free"], note: "Hummus and baba ghanoush are made with tahini (sesame)." },
+  { terms: ["tzatziki", "raita"], contains: ["Contains Dairy"], note: "Tzatziki and raita are yogurt-based." },
+  { terms: ["falafel"], possible: ["Contains Gluten", "Contains Sesame"], note: "Falafel is often bound with flour and served with tahini." },
+  // Dairy-forward sides and cheeses.
+  {
+    terms: ["mashed potatoes", "whipped potatoes", "potato puree", "au gratin", "gratin", "scalloped potatoes", "creamed spinach", "creamed corn", "buttermilk", "cheddar", "cotija", "queso", "paneer", "ghee", "quesadilla"],
+    contains: ["Contains Dairy"],
+    note: "Made with butter, cream, milk or cheese.",
+  },
+  { terms: ["quesadilla"], contains: ["Contains Gluten"], note: "Quesadillas use flour tortillas." },
+  { terms: ["ranch"], contains: ["Contains Dairy", "Contains Eggs"], note: "Ranch dressing: buttermilk and mayonnaise." },
+  // Classic preparations.
+  { terms: ["francaise"], contains: ["Contains Gluten", "Contains Eggs", "Contains Dairy"], note: "Française: dredged in flour and egg, finished with butter." },
+  { terms: ["breaded", "battered"], contains: ["Contains Gluten"], possible: ["Contains Eggs"], note: "Breaded and battered foods contain wheat; the coating usually uses egg." },
+  { terms: ["piccata", "marsala"], contains: ["Contains Dairy"], possible: ["Contains Gluten"], note: "Piccata and Marsala sauces are finished with butter; the protein is usually dredged in flour." },
+  { terms: ["parmigiana", "parm"], contains: ["Contains Gluten", "Contains Dairy"], possible: ["Contains Eggs"], note: "Parmigiana: breaded, topped with mozzarella and parmesan." },
+  { terms: ["fried chicken", "chicken tenders", "chicken fingers", "nuggets"], contains: ["Contains Gluten"], possible: ["Contains Eggs", "Contains Dairy"], note: "Fried chicken is coated in flour, often with egg or buttermilk." },
+  { terms: ["meatball", "meatballs"], possible: ["Contains Gluten", "Contains Eggs", "Contains Dairy"], note: "Meatballs are usually bound with breadcrumbs, egg and parmesan." },
+  { terms: ["meatloaf"], possible: ["Contains Gluten", "Contains Eggs"], note: "Meatloaf is usually bound with breadcrumbs and egg." },
+  { terms: ["caesar"], possible: ["Contains Eggs", "Contains Fish", "Contains Dairy", "Contains Gluten"], note: "A classic Caesar has egg and anchovy in the dressing, parmesan, and croutons." },
+  { terms: ["risotto"], possible: ["Contains Dairy"], note: "Risotto is usually finished with butter and parmesan." },
+  { terms: ["polenta", "grits"], possible: ["Contains Dairy"], note: "Creamy polenta and grits are often finished with butter, cream or cheese." },
+  { terms: ["chowder", "bisque"], contains: ["Contains Dairy"], possible: ["Contains Shellfish", "Contains Gluten"], note: "Chowders and bisques are cream-based and often made with shellfish and a flour roux." },
+  { terms: ["gumbo", "pot pie"], contains: ["Contains Gluten"], possible: ["Contains Shellfish", "Contains Dairy"], note: "Made with a flour roux or pastry crust." },
+  { terms: ["enchilada", "enchiladas", "nachos"], contains: ["Contains Dairy"], possible: ["Contains Gluten"], note: "Usually topped with cheese; tortillas may be flour." },
+  { terms: ["coleslaw", "cole slaw", "potato salad", "egg salad", "tuna salad", "chicken salad"], possible: ["Contains Eggs"], note: "Usually dressed with mayonnaise (egg)." },
+  { terms: ["crab cake", "crab cakes"], contains: ["Contains Gluten"], possible: ["Contains Eggs"], note: "Crab cakes are bound with breadcrumbs, usually with egg or mayonnaise." },
+  // Asian dishes and sauces.
+  { terms: ["szechuan", "sichuan", "kung pao", "general tso", "orange chicken", "sesame chicken", "stir fry", "sweet and sour", "lo mein sauce", "chinese"], possible: ["Contains Soy", "Contains Gluten"], note: "These sauces are usually made with soy sauce (soy and wheat)." },
+  { terms: ["kung pao"], possible: ["Contains Nuts"], note: "Kung pao is made with peanuts." },
+  { terms: ["pad thai"], possible: ["Contains Nuts", "Contains Eggs", "Contains Fish", "Contains Soy"], note: "Pad thai usually has peanuts, egg, fish sauce and soy." },
+  { terms: ["sushi", "sashimi", "poke"], possible: ["Contains Fish", "Contains Soy", "Contains Sesame"], note: "Usually raw fish, with soy sauce and sesame." },
+  { terms: ["ceviche"], possible: ["Contains Fish", "Contains Shellfish"], note: "Ceviche is made with raw fish or shellfish." },
+  { terms: ["paella"], possible: ["Contains Shellfish", "Contains Fish"], note: "Paella usually includes shellfish and fish." },
+  { terms: ["soy"], contains: ["Contains Soy"], unless: ["soy free"], note: "Contains soy." },
+  // Breakfast.
+  { terms: ["granola"], possible: ["Contains Gluten", "Contains Nuts"], note: "Granola is usually made with oats (often wheat-contaminated) and nuts." },
+  { terms: ["scrambled eggs", "omelet station", "eggs any style", "egg white"], contains: ["Contains Eggs"], note: "Contains egg." },
+];
+
 function normalizeText(value: string): string {
   return value
     .toLowerCase()
@@ -341,12 +434,21 @@ function splitIngredientChunks(value: string): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Whole-word phrase match on normalized text, so a rule only fires on whole
+ * words: "flan" must not match inside "flank steak", "egg" inside "eggplant"
+ * or "veggie", or "toast" inside "toasted seeds".
+ */
+function hasWordPhrase(haystack: string, phrase: string): boolean {
+  return ` ${haystack} `.includes(` ${phrase} `);
+}
+
 function containsPhrase(haystack: string, needle: string): boolean {
   const h = normalizeText(haystack);
   const n = normalizeText(needle);
 
   if (!h || !n) return false;
-  if (h.includes(n)) return true;
+  if (hasWordPhrase(h, n)) return true;
 
   const hTokens = tokenize(h);
   const nTokens = tokenize(n);
@@ -377,7 +479,7 @@ function scoreRuleMatch(
   }
 
   // very strong: whole phrase appears inside a chunk
-  if (normalizedChunks.some((chunk) => chunk.includes(normalizedRule))) {
+  if (normalizedChunks.some((chunk) => hasWordPhrase(chunk, normalizedRule))) {
     return 4;
   }
 
@@ -392,7 +494,7 @@ function scoreRuleMatch(
   }
 
   // medium: phrase appears anywhere in full text
-  if (normalizedSearch.includes(normalizedRule)) {
+  if (hasWordPhrase(normalizedSearch, normalizedRule)) {
     return 2;
   }
 
@@ -722,6 +824,22 @@ async function runLocalRuleAnalysis(params: {
       if (boost.cannotVerify) {
         cannotVerify.push(boost.cannotVerify);
       }
+    }
+  }
+
+  // Dish knowledge: common banquet dishes the ingredient database doesn't cover.
+  for (const entry of DISH_KNOWLEDGE) {
+    const hit = entry.terms.some((term) => containsPhrase(searchText, term));
+    const excluded = (entry.unless ?? []).some((phrase) => containsPhrase(searchText, phrase));
+    if (!hit || excluded) continue;
+
+    for (const diet of entry.contains ?? []) {
+      if (!suggestedDiets.includes(diet)) suggestedDiets.push(diet);
+    }
+    if (entry.contains?.length) reasoningParts.push(entry.note);
+    if (entry.possible?.length) {
+      possibleDiets.push(...entry.possible);
+      if (!entry.contains?.length) warningParts.push(`${entry.note} Confirm with the recipe.`);
     }
   }
 

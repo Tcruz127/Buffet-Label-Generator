@@ -99,7 +99,7 @@ export function isUntickedByDefault(...groupNames: Array<string | undefined>): b
 /** Drinks listed among the food ("Water Station", "Sodas and Seltzers") also start unticked. */
 export function isBeverageItem(title: string): boolean {
   return (
-    /\b(water|sodas?|seltzers?|juices?|coffee|decaf|teas?|lemonade|espresso|beverages?)\b/i.test(title) &&
+    /\b(water|sodas?|seltzers?|juices?|coffee|decaf|teas?|lemonade|espresso|beverages?|beers?|wines?|cocktails?|mocktails?|soft drinks|sangria|prosecco|champagne)\b/i.test(title) &&
     !/\b(sandwich(es)?|cakes?|cookies?|chocolate|cream|crème|creme|pot de|mousse|tiramisu|panna cotta|gelato|granita|crusted|cured|smoked|braised|brined|glazed|rubbed)\b/i.test(title)
   );
 }

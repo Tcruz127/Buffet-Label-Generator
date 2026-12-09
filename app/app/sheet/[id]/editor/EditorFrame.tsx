@@ -87,6 +87,76 @@ function pdfItemsToLines(items: PdfTextItem[]): string[] {
 }
 
 /**
+ * Where a page splits into two independent columns, or null. Many event
+ * documents have a full-width header (contacts, a schedule table) above two
+ * columns, so the columns may start partway down the page.
+ *
+ * Looks for a vertical gap in the middle of the page that no text crosses
+ * below some row, with plenty of rows that have text on only one side. A
+ * table where every row has text on both sides (dish | description) is not
+ * split.
+ */
+function findColumnLayout(width: number, items: PdfTextItem[]): { gutter: number; startY: number } | null {
+  const rows: PdfTextItem[][] = [];
+  for (const item of items) {
+    const row = rows.find((r) => Math.abs(r[0].y - item.y) <= 2);
+    if (row) row.push(item);
+    else rows.push([item]);
+  }
+  rows.sort((a, b) => b[0].y - a[0].y);
+  if (rows.length < 8) return null;
+
+  const crosses = (row: PdfTextItem[], x: number) => row.some((i) => i.x < x - 1 && i.x + i.width > x + 1);
+  let best: { gutter: number; start: number; score: number } | null = null;
+
+  for (let x = width * 0.3; x <= width * 0.7; x += 2) {
+    // Columns start below the last crossing row in the top 40% (the header).
+    let start = 0;
+    for (let r = 0; r < Math.floor(rows.length * 0.4); r++) if (crosses(rows[r], x)) start = r + 1;
+    const region = rows.slice(start);
+    if (region.length < 8) continue;
+    // A few centered lines may still cross; they're placed by their middle.
+    if (region.filter((row) => crosses(row, x)).length > Math.max(1, region.length * 0.1)) continue;
+
+    let both = 0;
+    let leftOnly = 0;
+    let rightOnly = 0;
+    for (const row of region) {
+      const left = row.some((i) => i.x + i.width / 2 < x);
+      const right = row.some((i) => i.x + i.width / 2 >= x);
+      if (left && right) both++;
+      else if (left) leftOnly++;
+      else if (right) rightOnly++;
+    }
+    const independent = leftOnly + rightOnly;
+    if (leftOnly < 3 || (rightOnly < 3 && both < 3) || independent < (both + independent) * 0.25) continue;
+    const score = independent * 100 - start;
+    if (!best || score > best.score) best = { gutter: x, start, score };
+  }
+  if (!best) return null;
+  return { gutter: best.gutter, startY: rows[best.start][0].y + 2.5 };
+}
+
+/**
+ * A page's lines: any full-width header first, then column by column when it
+ * has two columns, marked so the parser can follow each column across pages.
+ */
+function pdfPageToLines(width: number, items: PdfTextItem[]): string[] {
+  const layout = findColumnLayout(width, items);
+  if (!layout) return pdfItemsToLines(items);
+  const header = items.filter((i) => i.y > layout.startY);
+  const body = items.filter((i) => i.y <= layout.startY);
+  const inLeft = (i: PdfTextItem) => i.x + i.width / 2 < layout.gutter;
+  return [
+    ...pdfItemsToLines(header),
+    "[[left]]",
+    ...pdfItemsToLines(body.filter(inLeft)),
+    "[[right]]",
+    ...pdfItemsToLines(body.filter((i) => !inLeft(i))),
+  ];
+}
+
+/**
  * Crystal Springs BEOs print FOOD MENU and AUDIO VISUAL side by side. Reading
  * them line by line would mix the two, so each page's left and right halves
  * are read separately, with markers the menu parser understands.
@@ -107,6 +177,8 @@ type ParsedMenuResponse = {
   fileName?: string;
   rawText?: string;
   items?: ParsedMenuItem[];
+  /** The known format the document matched, e.g. "Crystal Springs BEO". */
+  format?: string;
   error?: string;
 };
 
@@ -231,6 +303,7 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
     []
   );
   const [parsedMenuRawText, setParsedMenuRawText] = useState("");
+  const [parsedMenuFormat, setParsedMenuFormat] = useState<string | null>(null);
   const [editedItems, setEditedItems] = useState<Record<string, { title: string; description: string }>>({});
   const [editingItemKey, setEditingItemKey] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<"replace" | "merge">("replace");
@@ -638,6 +711,7 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
     setParsedMenuItems([]);
     setSelectedMenuItemKeys([]);
     setParsedMenuRawText("");
+    setParsedMenuFormat(null);
     setEditedItems({});
     setEditingItemKey(null);
     setImportMode("replace");
@@ -694,8 +768,12 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
           pageTexts.push(lines.join("\n"));
         }
         const plainText = pageTexts.join("\n");
-        // Only the Crystal Springs BEO format prints two columns side by side.
-        const extractedText = isCrystalSpringsBeo(plainText) ? pdfPagesToBeoText(positionedPages) : plainText;
+        // Crystal Springs BEOs get page and column markers for their profile;
+        // everything else is read line by line, column by column where a page
+        // has two columns, with split words ("cr" + "è" + "me") joined up.
+        const extractedText = isCrystalSpringsBeo(plainText)
+          ? pdfPagesToBeoText(positionedPages)
+          : positionedPages.map(({ width, items }) => ["[[page]]", ...pdfPageToLines(width, items)].join("\n")).join("\n");
 
         response = await fetch("/api/menu/parse", {
           method: "POST",
@@ -729,6 +807,7 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
       const itemKeys = items.filter((item) => item.selected !== false).map(getParsedMenuItemKey);
 
       setParsedMenuFileName(result.fileName ?? file.name);
+      setParsedMenuFormat(result.format ?? null);
       setParsedMenuItems(items);
       setSelectedMenuItemKeys(itemKeys);
       setParsedMenuRawText(result.rawText ?? "");
@@ -1252,8 +1331,13 @@ export default function EditorFrame({ sheet, isPro = false }: { sheet: SheetData
                     are separated from ingredient lines when possible.
                   </p>
                   {parsedMenuFileName ? (
-                    <p className="mt-2 text-sm font-medium text-slate-500">
-                      File: {parsedMenuFileName}
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-500">
+                      <span>File: {parsedMenuFileName}</span>
+                      {parsedMenuFormat ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                          ✓ {parsedMenuFormat} format recognized
+                        </span>
+                      ) : null}
                     </p>
                   ) : null}
                 </div>
