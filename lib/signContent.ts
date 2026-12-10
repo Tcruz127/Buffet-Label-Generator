@@ -31,6 +31,8 @@ export const SIGN_SPACING = {
   arrowGap: { min: 0, max: 1.5, default: 0.35 },
 } as const;
 export const SIGN_LINE_HEIGHT = { min: 1, max: 1.5, default: 1.2 } as const;
+/** Arrow size as a multiple of its standard size. */
+export const SIGN_ARROW_SCALE = { min: 0.6, max: 1.6, default: 1 } as const;
 
 export type SignEntry = {
   id: string;
@@ -58,6 +60,12 @@ export type SignDesign = {
   /** Space between the text and the arrow, in inches. */
   arrowGap: number;
   lineHeight: number;
+  /** Arrow size as a multiple of its standard size. */
+  arrowScale: number;
+  /** Room text size (S/M/L/XL), like `textScale` is for the group name. */
+  roomScale: (typeof SIGN_TEXT_SCALES)[number];
+  /** Room text colour as #rrggbb, or "" to match `color`. */
+  roomColor: string;
 };
 
 export const DEFAULT_SIGN_DESIGN: SignDesign = {
@@ -75,6 +83,9 @@ export const DEFAULT_SIGN_DESIGN: SignDesign = {
   roomGap: SIGN_SPACING.roomGap.default,
   arrowGap: SIGN_SPACING.arrowGap.default,
   lineHeight: SIGN_LINE_HEIGHT.default,
+  arrowScale: SIGN_ARROW_SCALE.default,
+  roomScale: 1,
+  roomColor: "",
 };
 export const MAX_SIGN_COPIES = 50;
 export const MAX_SIGNS_PER_SET = 30;
@@ -82,11 +93,29 @@ export const MAX_SIGNS_PER_SET = 30;
 /** Parts of a sign that can be clicked in the builder. */
 export type SignSelection = "logos" | "text" | "room" | "arrow" | "design" | null;
 
+/**
+ * A room as stored: up to three lines ("Chestnut Room" / "(Take Elevator to
+ * 3rd Floor)"), each trimmed, joined with line breaks.
+ */
+export function normalizeRoom(room: string): string {
+  return room
+    .split(/\r?\n/)
+    .map((line) => line.trim().slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 3)
+    .join("\n");
+}
+
+/** A room's lines for printing. */
+export function roomLines(room: string): string[] {
+  return normalizeRoom(room).split("\n").filter(Boolean);
+}
+
 /** Alphabetical, case-insensitive, de-duplicated room list ("Emerald 1" before "Emerald Ballroom"). */
 export function sortRooms(rooms: string[]): string[] {
   const seen = new Set<string>();
   return rooms
-    .map((r) => r.trim().slice(0, 80))
+    .map((r) => normalizeRoom(r))
     .filter((r) => r && !seen.has(r.toLowerCase()) && seen.add(r.toLowerCase()))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 }
@@ -151,5 +180,8 @@ export function parseSignDesign(value: unknown): SignDesign {
     roomGap: clampNumber(raw.roomGap, SIGN_SPACING.roomGap),
     arrowGap: clampNumber(raw.arrowGap, SIGN_SPACING.arrowGap),
     lineHeight: clampNumber(raw.lineHeight, SIGN_LINE_HEIGHT),
+    arrowScale: clampNumber(raw.arrowScale, SIGN_ARROW_SCALE),
+    roomScale: pick(SIGN_TEXT_SCALES, raw.roomScale, DEFAULT_SIGN_DESIGN.roomScale),
+    roomColor: typeof raw.roomColor === "string" && /^#[0-9a-f]{6}$/i.test(raw.roomColor) ? raw.roomColor.toLowerCase() : "",
   };
 }

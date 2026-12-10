@@ -2,7 +2,7 @@
 
 import { Carlito, Lato, Montserrat, Open_Sans, Oswald, Playfair_Display } from "next/font/google";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ARROW_ANGLES, type Arrow, type SignDesign, type SignSelection } from "@/lib/signContent";
+import { ARROW_ANGLES, roomLines, type Arrow, type SignDesign, type SignSelection } from "@/lib/signContent";
 
 // Carlito is metrically compatible with Calibri, which the client's signs use.
 const carlito = Carlito({ subsets: ["latin"], weight: ["400", "700"], style: ["normal", "italic"] });
@@ -28,6 +28,12 @@ const PAD_Y = 0.45;
 const TEXT_W = 9.8; // usable text width in inches
 const MAX_FONT_PX = 112; // ≈ 84pt, the size used on the reference sign
 const LOGO_HEIGHTS: Record<SignDesign["logoSize"], number> = { small: 1, medium: 1.35, large: 1.8 };
+/**
+ * Relative text size for each S/M/L/XL option (group name and room). The saved
+ * values (0.8–1.1) are kept as they were; these give each option a clear effect.
+ */
+const TEXT_SIZE_SCALES: Record<SignDesign["textScale"], number> = { 0.8: 0.65, 0.9: 0.8, 1: 1, 1.1: 1.25 };
+
 /** Height of the arrow: left/right arrows are long and low, the rest need more room. */
 function arrowArea(arrow: Arrow) {
   if (arrow === "none") return 0;
@@ -86,10 +92,25 @@ export default function SignPage({ lines, room, arrow, venueLogo, groupLogo, des
   const groupStyle: TextStyle = { family: SIGN_FONT_FACES[design.groupFont].family, bold: design.groupBold, italic: design.groupItalic };
   const roomStyle: TextStyle = { family: SIGN_FONT_FACES[design.roomFont].family, bold: design.roomBold, italic: design.roomItalic };
   const groupLines = lines.filter((l) => l.trim());
-  const roomLine = room.trim();
-  const allLines = roomLine ? [...groupLines, roomLine] : groupLines;
+  // A room can have several lines ("Chestnut Room" / "(Take Elevator to 3rd Floor)").
+  const roomLineList = roomLines(room);
+  const roomLine = roomLineList.join("\n");
   const measure = useTextMeasurer([groupStyle, roomStyle]);
-  const widths = [...groupLines.map((l) => measure(l, groupStyle)), ...(roomLine ? [measure(roomLine, roomStyle)] : [])];
+
+  // Text sizes (S/M/L/XL) set the group name and the room relative to each
+  // other; together they're then fitted to the page. When only one of them is
+  // on the sign, S/M shrink it instead.
+  const groupScale = TEXT_SIZE_SCALES[design.textScale] ?? 1;
+  const roomScale = TEXT_SIZE_SCALES[design.roomScale] ?? 1;
+  const both = groupLines.length > 0 && roomLineList.length > 0;
+  const groupRel = both ? groupScale : 1;
+  const roomRel = both ? roomScale : 1;
+  const widths = [
+    ...groupLines.map((l) => measure(l, groupStyle) * groupRel),
+    ...roomLineList.map((l) => measure(l, roomStyle) * roomRel),
+  ];
+  const lineUnits = Math.max(1, groupLines.length * groupRel + roomLineList.length * roomRel);
+  const arrowHeight = arrow === "none" ? 0 : arrowArea(arrow) * design.arrowScale;
   const logos = [venueLogo, groupLogo].filter((l): l is string => Boolean(l));
   const logoHeight = LOGO_HEIGHTS[design.logoSize];
 
@@ -99,13 +120,16 @@ export default function SignPage({ lines, room, arrow, venueLogo, groupLogo, des
     PAGE_H -
     PAD_Y * 2 -
     (logos.length ? logoHeight + design.logoGap : 0) -
-    (arrow !== "none" ? arrowArea(arrow) + design.arrowGap : 0) -
+    (arrow !== "none" ? arrowHeight + design.arrowGap : 0) -
     (roomLine && groupLines.length ? design.roomGap : 0);
   const widest = Math.max(0.01, ...widths);
   const fitByWidth = (TEXT_W * PX_PER_IN) / widest;
-  const fitByHeight = (Math.max(0.5, availableH) * PX_PER_IN) / (Math.max(1, allLines.length) * design.lineHeight);
-  const fontPx = Math.min(fitByWidth, fitByHeight, MAX_FONT_PX * design.textScale);
-  const lineStyle = (style: TextStyle): CSSProperties => ({
+  const fitByHeight = (Math.max(0.5, availableH) * PX_PER_IN) / (lineUnits * design.lineHeight);
+  // A shared base size; each part is the base times its relative scale.
+  const basePx = Math.min(fitByWidth, fitByHeight, MAX_FONT_PX / Math.max(1, groupRel, roomRel));
+  const groupPx = basePx * groupRel * (both ? 1 : Math.min(1, groupScale));
+  const roomPx = basePx * roomRel * (both ? 1 : Math.min(1, roomScale));
+  const lineStyle = (style: TextStyle, fontPx: number): CSSProperties => ({
     fontSize: `${fontPx}px`,
     fontWeight: style.bold ? 700 : 400,
     fontStyle: style.italic ? "italic" : "normal",
@@ -115,8 +139,8 @@ export default function SignPage({ lines, room, arrow, venueLogo, groupLogo, des
     // Italic glyphs lean past their box; a little side padding stops clipping.
     paddingInline: style.italic ? "0.08em" : undefined,
   });
-  const groupLineStyle = lineStyle(groupStyle);
-  const roomLineStyle = lineStyle(roomStyle);
+  const groupLineStyle = lineStyle(groupStyle, groupPx);
+  const roomLineStyle: CSSProperties = { ...lineStyle(roomStyle, roomPx), color: design.roomColor || undefined };
 
   const part = (name: Exclude<SignSelection, null>) =>
     interactive
@@ -178,7 +202,11 @@ export default function SignPage({ lines, room, arrow, venueLogo, groupLogo, des
         </Clickable>
         {roomLine ? (
           <Clickable {...part("room")} style={{ marginTop: groupLines.length ? `${design.roomGap}in` : 0 }}>
-            <div style={roomLineStyle}>{roomLine}</div>
+            {roomLineList.map((line, i) => (
+              <div key={i} style={roomLineStyle}>
+                {line}
+              </div>
+            ))}
           </Clickable>
         ) : (
           interactive && (
@@ -191,8 +219,8 @@ export default function SignPage({ lines, room, arrow, venueLogo, groupLogo, des
 
       {arrow !== "none" ? (
         <Clickable {...part("arrow")} style={{ marginTop: `${design.arrowGap}in` }}>
-          <div style={{ height: `${arrowArea(arrow)}in`, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <ArrowGlyph arrow={arrow} />
+          <div style={{ height: `${arrowHeight}in`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <ArrowGlyph arrow={arrow} size={`${arrowHeight}in`} />
           </div>
         </Clickable>
       ) : (

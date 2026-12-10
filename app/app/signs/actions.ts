@@ -8,6 +8,7 @@ import {
   autoSignSetTitle,
   getSignageWorkspace,
   newSignId,
+  normalizeRoom,
   parseSignDesign,
   parseSignLines,
   parseSigns,
@@ -70,7 +71,7 @@ export async function saveSignSet(
     data: {
       title: isAutoTitle ? autoSignSetTitle(lines) : existing.title,
       lines,
-      room: typeof data.room === "string" ? data.room.trim().slice(0, 80) : "",
+      room: typeof data.room === "string" ? normalizeRoom(data.room) : "",
       signs: parseSigns(data.signs),
       design: parseSignDesign(data.design),
     },
@@ -141,7 +142,7 @@ async function updateRooms(change: (rooms: string[]) => string[]) {
 
 /** Adds a room to the organization's list; returns the updated alphabetical list. */
 export async function addSignRoom(name: string) {
-  const room = typeof name === "string" ? name.trim().slice(0, 80) : "";
+  const room = typeof name === "string" ? normalizeRoom(name) : "";
   if (!room) throw new Error("Room name is required.");
   return updateRooms((rooms) => [...rooms, room]);
 }

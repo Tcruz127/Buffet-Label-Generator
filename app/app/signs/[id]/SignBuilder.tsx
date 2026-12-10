@@ -11,10 +11,12 @@ import {
   MAX_SIGNS_PER_SET,
   SIGN_BORDERS,
   SIGN_FONTS,
+  SIGN_ARROW_SCALE,
   SIGN_LINE_HEIGHT,
   SIGN_SPACING,
   autoSignSetTitle,
   newSignId,
+  normalizeRoom,
   type Arrow,
   type SignDesign,
   type SignEntry,
@@ -288,7 +290,7 @@ export default function SignBuilder({ signSet, rooms: initialRooms }: SignBuilde
                 <div>
                   <span className={labelClass}>Text size</span>
                   <Segmented options={TEXT_SCALE_OPTIONS} value={design.textScale} onChange={(textScale) => setDesign((d) => ({ ...d, textScale }))} />
-                  <p className="mt-1.5 text-xs text-slate-400">Long lines shrink automatically to fit the page.</p>
+                  <p className="mt-1.5 text-xs text-slate-400">The group name&apos;s size compared with the room. Everything still fits the page.</p>
                 </div>
               </Panel>
             )}
@@ -298,6 +300,15 @@ export default function SignBuilder({ signSet, rooms: initialRooms }: SignBuilde
             {selection === "room" && (
               <RoomPanel room={room} rooms={rooms} onRoom={setRoom} onRooms={setRooms} onDone={done}>
                 <TextStyleControls label="Room font" part="room" design={design} onChange={setDesign} />
+                <div className="mt-4">
+                  <span className={labelClass}>Room size</span>
+                  <Segmented options={TEXT_SCALE_OPTIONS} value={design.roomScale} onChange={(roomScale) => setDesign((d) => ({ ...d, roomScale }))} />
+                  <p className="mt-1.5 text-xs text-slate-400">The room&apos;s size compared with the group name. Everything still fits the page.</p>
+                </div>
+                <div className="mt-4">
+                  <span className={labelClass}>Room colour</span>
+                  <RoomColorPicker value={design.roomColor} textColor={design.color} onChange={(roomColor) => setDesign((d) => ({ ...d, roomColor }))} />
+                </div>
               </RoomPanel>
             )}
 
@@ -320,6 +331,18 @@ export default function SignBuilder({ signSet, rooms: initialRooms }: SignBuilde
                       {arrow === "none" ? <span className="text-[10px] font-semibold">None</span> : <ArrowGlyph arrow={arrow} size="1.35rem" />}
                     </button>
                   ))}
+                </div>
+
+                <div className="mt-4">
+                  <SpacingSlider
+                    label="Arrow size"
+                    min={SIGN_ARROW_SCALE.min}
+                    max={SIGN_ARROW_SCALE.max}
+                    value={design.arrowScale}
+                    format={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(arrowScale) => setDesign((d) => ({ ...d, arrowScale }))}
+                  />
+                  <p className="mt-1 text-xs text-slate-400">Applies to every sign in this set. The text resizes to fit.</p>
                 </div>
 
                 <div className="mt-4 flex items-center justify-between">
@@ -374,6 +397,45 @@ const COLOR_PRESETS = [
   { value: "#2f5d3a", label: "Forest" },
   { value: "#7a1f2b", label: "Burgundy" },
 ];
+
+/** Room text colour: "Same as text" (follows the sign's colour), a preset, or a custom colour. */
+function RoomColorPicker({ value, textColor, onChange }: { value: string; textColor: string; onChange: (color: string) => void }) {
+  const ring = (active: boolean) => (active ? "ring-2 ring-cyan-400" : "hover:ring-2 hover:ring-slate-200");
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        aria-pressed={value === ""}
+        onClick={() => onChange("")}
+        className={`rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 ring-offset-2 transition ${ring(value === "")}`}
+      >
+        <span className="mr-1.5 inline-block h-3 w-3 rounded-full align-[-1px]" style={{ background: textColor }} />
+        Same as text
+      </button>
+      {COLOR_PRESETS.map((c) => (
+        <button
+          key={c.value}
+          type="button"
+          title={c.label}
+          aria-label={c.label}
+          aria-pressed={value === c.value}
+          onClick={() => onChange(c.value)}
+          className={`h-8 w-8 rounded-full ring-offset-2 transition ${ring(value === c.value)}`}
+          style={{ background: c.value }}
+        />
+      ))}
+      <label className="flex items-center gap-1.5 rounded-full border border-slate-200 py-1 pl-1 pr-3 text-xs font-semibold text-slate-600">
+        <input
+          type="color"
+          value={value || textColor}
+          onChange={(e) => onChange(e.target.value.toLowerCase())}
+          className="h-6 w-6 cursor-pointer rounded-full border-0 bg-transparent p-0"
+        />
+        Custom
+      </label>
+    </div>
+  );
+}
 
 const BORDER_LABELS: Record<SignDesign["border"], string> = {
   none: "None",
@@ -623,7 +685,6 @@ function RoomPanel({
 }) {
   const [search, setSearch] = useState("");
   const [newRoom, setNewRoom] = useState("");
-  const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [isSaving, startSaving] = useTransition();
 
@@ -637,7 +698,7 @@ function RoomPanel({
     startSaving(async () => {
       try {
         onRooms(await addSignRoom(name));
-        onRoom(name);
+        onRoom(normalizeRoom(name));
         setNewRoom("");
       } catch {
         setError("Couldn't add that room. Please try again.");
@@ -645,7 +706,8 @@ function RoomPanel({
     });
   };
 
-  const remove = (name: string) =>
+  const remove = (name: string) => {
+    if (!window.confirm(`Remove "${name.replace(/\n/g, " ")}" from the room list? Signs already using it keep their text.`)) return;
     startSaving(async () => {
       try {
         onRooms(await removeSignRoom(name));
@@ -653,6 +715,7 @@ function RoomPanel({
         setError("Couldn't remove that room. Please try again.");
       }
     });
+  };
 
   return (
     <Panel title="Room" hint="Shared by every sign in this set." onDone={onDone}>
@@ -670,19 +733,18 @@ function RoomPanel({
                 }`}
               >
                 <span className={isSelected ? "text-emerald-600" : "text-cyan-600"}>{isSelected ? "✓" : "+"}</span>
-                {name}
+                <span className="whitespace-pre-line">{name}</span>
               </button>
-              {editing && (
-                <button
-                  type="button"
-                  aria-label={`Remove ${name} from the list`}
-                  disabled={isSaving}
-                  onClick={() => remove(name)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg text-red-500 hover:bg-red-50 disabled:opacity-40"
-                >
-                  ×
-                </button>
-              )}
+              <button
+                type="button"
+                title="Remove from the list"
+                aria-label={`Remove ${name.replace(/\n/g, " ")} from the list`}
+                disabled={isSaving}
+                onClick={() => remove(name)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+              >
+                ×
+              </button>
             </li>
           );
         })}
@@ -691,22 +753,27 @@ function RoomPanel({
         )}
       </ul>
 
-      <div className="mt-3 flex gap-2">
-        <input
-          className={inputClass}
+      <div className="mt-3 flex items-stretch gap-2">
+        <textarea
+          className={`${inputClass} resize-none`}
+          rows={2}
           value={newRoom}
           onChange={(e) => setNewRoom(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && add()}
-          placeholder="Add a room to the list"
+          onKeyDown={(e) => {
+            // Enter starts a second line; Ctrl+Enter adds the room.
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              add();
+            }
+          }}
+          placeholder={"Add a room to the list\n(press Enter for a second line)"}
+          aria-label="New room (press Enter for a second line)"
         />
         <button type="button" disabled={isSaving || !newRoom.trim()} onClick={add} className="shrink-0 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50">
           Add
         </button>
       </div>
       {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
-      <button type="button" onClick={() => setEditing((e) => !e)} className="mt-3 text-xs font-semibold text-slate-500 underline-offset-2 hover:underline">
-        {editing ? "Done editing list" : "Edit room list"}
-      </button>
       <div className="mt-4 border-t border-slate-100 pt-4">{children}</div>
     </Panel>
   );
