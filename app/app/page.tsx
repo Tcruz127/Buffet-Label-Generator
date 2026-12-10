@@ -11,6 +11,7 @@ import CreateOrgButton from "./CreateOrgButton";
 import FolderBar from "./FolderBar";
 import { isOrgProUser } from "@/lib/plan";
 import { hasSignage } from "@/lib/signs";
+import { hasVenueMenus } from "@/lib/venueMenus/access";
 import VerifyEmailBanner from "./VerifyEmailBanner";
 import OnboardingModal from "./OnboardingModal";
 import WhatsNewModal from "./WhatsNewModal";
@@ -118,6 +119,7 @@ export default async function AppDashboardPage({
   const org = orgMembership?.organization ?? null;
   const isOrgOwner = orgMembership?.role === "owner";
   const signageEnabled = await hasSignage(org?.id);
+  const venueMenusEnabled = hasVenueMenus(org?.id);
 
   // Fetch folders scoped to org or user
   const folders: { id: string; name: string }[] = await db.sheetFolder.findMany({
@@ -246,6 +248,14 @@ export default async function AppDashboardPage({
                     </span>
                   )}
                 </Link>
+                {venueMenusEnabled && (
+                  <Link
+                    href="/app/venue-menus"
+                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+                  >
+                    Tavern Menus
+                  </Link>
+                )}
                 {signageEnabled && (
                   <Link
                     href="/app/signs"
